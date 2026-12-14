@@ -1,0 +1,137 @@
+<script type="text/javascript">
+  RED.nodes.registerType('paymos-config', {
+    category: 'config',
+    defaults: {
+      name: { value: '' },
+      environment: {
+        value: 'sandbox',
+        required: true,
+        validate: function (v) {
+          return v === 'sandbox' || v === 'live';
+        }
+      },
+      defaultProjectId: { value: '' },
+      defaultCurrency: { value: 'USD' },
+      timeoutMs: {
+        value: 30000,
+        required: true,
+        validate: function (v) {
+          var n = Number(v);
+          return Number.isInteger(n) && n >= 1000 && n <= 120000;
+        }
+      }
+    },
+    credentials: {
+      apiKey: { type: 'text' },
+      apiSecret: { type: 'password' },
+      payoutApiKey: { type: 'text' },
+      payoutApiSecret: { type: 'password' },
+      webhookSecret: { type: 'password' },
+      webhookSecretSecondary: { type: 'password' }
+    },
+    label: function () {
+      if (this.name) {
+        return this.name;
+      }
+      return 'Paymos (' + (this.environment || 'sandbox') + ')';
+    }
+  });
+</script>
+
+<script type="text/html" data-template-name="paymos-config">
+  <div class="form-row">
+    <label for="node-config-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-config-input-name" placeholder="Paymos Sandbox" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-config-input-environment"><i class="fa fa-globe"></i> Environment</label>
+    <select id="node-config-input-environment" style="width: 70%;">
+      <option value="sandbox">Sandbox (pk_test_* / rk_test_*)</option>
+      <option value="live">Live (pk_live_* / rk_live_*)</option>
+    </select>
+  </div>
+
+  <div class="form-row">
+    <label><i class="fa fa-lock"></i> API Origin</label>
+    <input type="text" value="https://api.paymos.io" readonly disabled style="width: 70%; opacity: 0.85;" />
+  </div>
+
+  <hr />
+  <div class="form-tips" style="margin-bottom: 12px;">
+    <strong>Payment API Credentials</strong> (for <code>paymos-invoice</code>): use a Payment key pair
+    (<code>pk_test_*</code> / <code>sk_test_*</code> in Sandbox, <code>pk_live_*</code> / <code>sk_live_*</code> in Live).
+  </div>
+
+  <div class="form-row">
+    <label for="node-config-input-apiKey"><i class="fa fa-key"></i> Payment Key</label>
+    <input type="text" id="node-config-input-apiKey" placeholder="pk_test_..." autocomplete="off" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-config-input-apiSecret"><i class="fa fa-user-secret"></i> Payment Secret</label>
+    <input type="password" id="node-config-input-apiSecret" placeholder="sk_test_..." autocomplete="new-password" />
+  </div>
+
+  <hr />
+  <div class="form-tips" style="margin-bottom: 12px;">
+    <strong>Payout API Credentials</strong> (optional; required only for <code>paymos-balance</code> Balances):
+    use a Payout key pair (<code>rk_test_*</code> or <code>rk_live_*</code>).
+  </div>
+
+  <div class="form-row">
+    <label for="node-config-input-payoutApiKey"><i class="fa fa-key"></i> Payout Key</label>
+    <input type="text" id="node-config-input-payoutApiKey" placeholder="rk_test_..." autocomplete="off" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-config-input-payoutApiSecret"><i class="fa fa-user-secret"></i> Payout Secret</label>
+    <input type="password" id="node-config-input-payoutApiSecret" placeholder="Payout API secret" autocomplete="new-password" />
+  </div>
+
+  <hr />
+  <div class="form-tips" style="margin-bottom: 12px;">
+    <strong>Webhook Signing Secrets</strong> (for offline <code>paymos-webhook</code> verification):
+    provide your primary <code>whsec_...</code> secret and an optional secondary secret during zero-downtime key rotation.
+  </div>
+
+  <div class="form-row">
+    <label for="node-config-input-webhookSecret"><i class="fa fa-shield"></i> Webhook Secret</label>
+    <input type="password" id="node-config-input-webhookSecret" placeholder="whsec_..." autocomplete="new-password" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-config-input-webhookSecretSecondary"><i class="fa fa-refresh"></i> Rotation Secret</label>
+    <input type="password" id="node-config-input-webhookSecretSecondary" placeholder="Optional secondary whsec_..." autocomplete="new-password" />
+  </div>
+
+  <hr />
+
+  <div class="form-row">
+    <label for="node-config-input-defaultProjectId"><i class="fa fa-folder-open"></i> Default Project ID</label>
+    <input type="text" id="node-config-input-defaultProjectId" placeholder="prj_..." />
+  </div>
+
+  <div class="form-row">
+    <label for="node-config-input-defaultCurrency"><i class="fa fa-money"></i> Default Currency</label>
+    <input type="text" id="node-config-input-defaultCurrency" placeholder="USD" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-config-input-timeoutMs"><i class="fa fa-clock-o"></i> Timeout (ms)</label>
+    <input type="number" id="node-config-input-timeoutMs" min="1000" max="120000" step="1000" placeholder="30000" />
+  </div>
+</script>
+
+<script type="text/html" data-help-name="paymos-config">
+  <p>Stores encrypted Paymos API credentials and shared defaults for <code>paymos-invoice</code>, <code>paymos-balance</code>, and <code>paymos-webhook</code>.</p>
+  <h3>Security</h3>
+  <ul>
+    <li>All keys and secrets are stored in Node-RED's encrypted credentials file (never exported in <code>flows.json</code>).</li>
+    <li>The API origin is strictly locked to <code>https://api.paymos.io</code> for both Sandbox and Live environments (no custom URL overrides).</li>
+    <li>Key prefixes are cross-checked locally against the selected environment: <code>pk_test_*</code> / <code>rk_test_*</code> for Sandbox and <code>pk_live_*</code> / <code>rk_live_*</code> for Live.</li>
+    <li>Separate Payment (<code>pk_*</code>) and Payout (<code>rk_*</code>) credentials enforce least privilege between invoice flows and balance queries.</li>
+  </ul>
+  <h3>Documentation</h3>
+  <p>See the <a href="https://paymos.io/docs/overview" target="_blank" rel="noopener noreferrer">Paymos API Documentation</a>.</p>
+</script>

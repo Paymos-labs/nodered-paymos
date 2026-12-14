@@ -1,0 +1,64 @@
+<script type="text/javascript">
+  RED.nodes.registerType('paymos-balance', {
+    category: 'Paymos',
+    color: '#6CC4A1',
+    defaults: {
+      name: { value: '' },
+      config: { value: '', type: 'paymos-config', required: false },
+      operation: { value: 'balances', required: true }
+    },
+    inputs: 1,
+    outputs: 1,
+    icon: 'paymos.svg',
+    paletteLabel: 'paymos balance',
+    label: function () {
+      if (this.name) {
+        return this.name;
+      }
+      return this.operation === 'time' ? 'paymos time' : 'paymos balances';
+    }
+  });
+</script>
+
+<script type="text/html" data-template-name="paymos-balance">
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name" placeholder="Paymos Balances" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-input-operation"><i class="fa fa-tasks"></i> Operation</label>
+    <select id="node-input-operation" style="width: 70%;">
+      <option value="balances">Get Merchant Balances (GET /v1/balances — Payout key rk_*)</option>
+      <option value="time">Get Server Time &amp; Clock Skew (GET /v1/time — Unauthenticated)</option>
+    </select>
+  </div>
+
+  <div class="form-row">
+    <label for="node-input-config"><i class="fa fa-cog"></i> Paymos Config</label>
+    <input type="text" id="node-input-config" />
+  </div>
+
+  <div class="form-tips">
+    <strong>Least privilege:</strong> <code>balances</code> requires a Payout API key (<code>rk_test_*</code> or <code>rk_live_*</code>) and rejects Payment keys (<code>pk_*</code>) locally.
+    <code>time</code> calls <code>GET https://api.paymos.io/v1/time</code> without authentication and works even without API keys.
+  </div>
+</script>
+
+<script type="text/html" data-help-name="paymos-balance">
+  <p>Queries unified double-entry Paymos merchant asset balances or checks the unauthenticated Paymos API clock and local clock skew.</p>
+
+  <h3>Operations</h3>
+  <dl class="message-properties">
+    <dt>balances <span class="property-type">GET /v1/balances</span></dt>
+    <dd>Enforces a Payout API key (<code>rk_test_*</code> or <code>rk_live_*</code>) locally before sending a signed request. Returns an array of asset balances (<code>USDT</code>, <code>USDC</code>, <code>USD1</code>, <code>DAI</code>, and gold-backed <code>XAUT</code>).</dd>
+    <dt>time <span class="property-type">GET /v1/time</span></dt>
+    <dd>Calls the unauthenticated server time endpoint on <code>https://api.paymos.io/v1/time</code> and outputs <code>{ server_time, local_time, skew_seconds, abs_skew_seconds, within_signing_window, server_iso }</code>.</dd>
+  </dl>
+
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://paymos.io/docs/overview" target="_blank" rel="noopener noreferrer">Paymos API Overview</a></li>
+    <li><a href="https://paymos.io/pricing" target="_blank" rel="noopener noreferrer">Paymos Pricing &amp; Withdrawal Commission</a></li>
+  </ul>
+</script>

@@ -1,0 +1,110 @@
+<script type="text/javascript">
+  RED.nodes.registerType('paymos-webhook', {
+    category: 'Paymos',
+    color: '#A5B4FC',
+    defaults: {
+      name: { value: '' },
+      config: { value: '', type: 'paymos-config', required: true },
+      toleranceSeconds: {
+        value: 300,
+        required: true,
+        validate: function (v) {
+          var s = String(v).trim();
+          if (!/^\d+$/.test(s)) {
+            return false;
+          }
+          var n = Number(s);
+          return Number.isInteger(n) && n >= 1 && n <= 86400;
+        }
+      },
+      maxPayloadBytes: {
+        value: 1048576,
+        required: true,
+        validate: function (v) {
+          var s = String(v).trim();
+          if (!/^\d+$/.test(s)) {
+            return false;
+          }
+          var n = Number(s);
+          return Number.isInteger(n) && n >= 1024 && n <= 4194304;
+        }
+      },
+      allowUnknownEventTypes: { value: false }
+    },
+    inputs: 1,
+    outputs: 2,
+    outputLabels: ['verified event', 'invalid / rejected (RFC 9457)'],
+    icon: 'paymos.svg',
+    paletteLabel: 'paymos webhook',
+    label: function () {
+      return this.name || 'paymos webhook';
+    }
+  });
+</script>
+
+<script type="text/html" data-template-name="paymos-webhook">
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name" placeholder="Verify Paymos Webhook" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-input-config"><i class="fa fa-cog"></i> Paymos Config</label>
+    <input type="text" id="node-input-config" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-input-toleranceSeconds"><i class="fa fa-clock-o"></i> Replay Tolerance (s)</label>
+    <input type="number" id="node-input-toleranceSeconds" min="1" max="86400" step="1" placeholder="300" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-input-maxPayloadBytes"><i class="fa fa-arrows-h"></i> Max Payload (bytes)</label>
+    <input type="number" id="node-input-maxPayloadBytes" min="1024" max="4194304" step="1024" placeholder="1048576" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-input-allowUnknownEventTypes"><i class="fa fa-code-fork"></i> Future Events</label>
+    <input type="checkbox" id="node-input-allowUnknownEventTypes" style="width: auto; vertical-align: middle;" />
+    <span style="margin-left: 6px;">Allow unrecognized future event types (off by default: enforces 18 canonical Paymos events)</span>
+  </div>
+
+  <div class="form-tips">
+    <strong>Raw body requirement:</strong> Wire from a Node-RED <code>http in</code> (POST) node whose raw body is preserved as a <code>Buffer</code> or UTF-8 <code>string</code> (or captured in <code>msg.req.rawBody</code>). Parsed JavaScript objects are rejected fail-closed so signatures are never computed over re-serialized JSON.
+  </div>
+</script>
+
+<script type="text/html" data-help-name="paymos-webhook">
+  <p>Verifies Paymos <code>X-Webhook-Signature</code> deliveries 100% offline using constant-time HMAC-SHA256 (<code>crypto.timingSafeEqual</code>), primary + secondary rotation secrets, replay-window checks, and depth-/prototype-safe JSON parsing.</p>
+
+  <h3>Inputs</h3>
+  <ul>
+    <li><code>msg.req.headers['x-webhook-signature']</code> (or <code>msg.headers['X-Webhook-Signature']</code>): Canonical Paymos header <code>t={unix},v1={64-lower-hex}[,v1=...]</code>.</li>
+    <li><code>msg.req.rawBody</code>, <code>msg.rawBody</code>, or raw <code>msg.payload</code> (<code>Buffer</code>, <code>Uint8Array</code>, or UTF-8 <code>string</code>).</li>
+  </ul>
+
+  <h3>Outputs</h3>
+  <ol class="node-ports">
+    <li><strong>Verified event (Output 1)</strong>:
+      <code>msg.payload</code> contains the verified event envelope (<code>event_id</code>, <code>event_type</code>, <code>version</code>, <code>occurred_at</code>, <code>data</code>);
+      <code>msg.topic</code> is set to <code>event_type</code> for easy <code>switch</code> routing;
+      <code>msg.paymos</code> holds verification metadata. Wire through your fulfillment logic to an <code>http response</code> (200) node.</li>
+    <li><strong>Invalid / Rejected (Output 2)</strong>:
+      <code>msg.payload</code> contains an RFC 9457 <code>ProblemDetails</code> object (with <code>type</code>, <code>title</code>, <code>status</code>, <code>detail</code>, <code>code</code>),
+      <code>msg.statusCode</code> is set (<code>401</code> / <code>400</code> / <code>413</code> / <code>500</code>), and
+      <code>msg.headers</code> sets <code>Content-Type: application/problem+json; charset=utf-8</code>, <code>X-Content-Type-Options: nosniff</code>, and <code>Cache-Control: no-store</code>.
+      Wire directly to an <code>http response</code> node to fail closed safely.</li>
+  </ol>
+
+  <h3>Supported Canonical Events (18)</h3>
+  <ul>
+    <li><strong>Invoice (9):</strong> <code>invoice.awaiting_payment</code>, <code>invoice.confirming</code>, <code>invoice.underpaid_waiting</code>, <code>invoice.paid</code>, <code>invoice.paid_over</code>, <code>invoice.underpaid</code>, <code>invoice.expired</code>, <code>invoice.cancelled</code>, <code>invoice.paid_late</code></li>
+    <li><strong>Withdrawal (6):</strong> <code>withdrawal.created</code>, <code>withdrawal.processing</code>, <code>withdrawal.completed</code>, <code>withdrawal.failed</code>, <code>withdrawal.cancelled</code>, <code>withdrawal.completion_rewound</code></li>
+    <li><strong>Payment Channel Deposit (3):</strong> <code>payment_channel.deposit.confirming</code>, <code>payment_channel.deposit.reorged</code>, <code>payment_channel.deposit.confirmed</code></li>
+  </ul>
+
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://paymos.io/docs/webhooks/verify" target="_blank" rel="noopener noreferrer">Paymos Webhook Verification Guide</a></li>
+  </ul>
+</script>

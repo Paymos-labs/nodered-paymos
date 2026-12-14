@@ -1,0 +1,179 @@
+<script type="text/javascript">
+  RED.nodes.registerType('paymos-invoice', {
+    category: 'Paymos',
+    color: '#7BB6F8',
+    defaults: {
+      name: { value: '' },
+      config: { value: '', type: 'paymos-config', required: true },
+      operation: { value: 'create', required: true },
+      projectId: { value: '' },
+      currency: { value: '' },
+      network: { value: '' },
+      invoiceId: { value: '' },
+      reason: { value: '' },
+      stage: { value: 'paid' },
+      limit: { value: '' },
+      statusFilter: { value: '' }
+    },
+    inputs: 1,
+    outputs: 1,
+    icon: 'paymos.svg',
+    paletteLabel: 'paymos invoice',
+    label: function () {
+      if (this.name) {
+        return this.name;
+      }
+      return 'paymos invoice: ' + (this.operation || 'create');
+    },
+    oneditprepare: function () {
+      function updateVisibility() {
+        var op = $('#node-input-operation').val();
+        $('.paymos-inv-field').hide();
+        if (op === 'create' || op === 'dynamic') {
+          $('.paymos-inv-create').show();
+        }
+        if (op === 'get' || op === 'cancel' || op === 'simulate' || op === 'dynamic') {
+          $('.paymos-inv-id').show();
+        }
+        if (op === 'list' || op === 'dynamic') {
+          $('.paymos-inv-list').show();
+        }
+        if (op === 'cancel' || op === 'dynamic') {
+          $('.paymos-inv-cancel').show();
+        }
+        if (op === 'simulate' || op === 'dynamic') {
+          $('.paymos-inv-simulate').show();
+        }
+      }
+      $('#node-input-operation').on('change', updateVisibility);
+      updateVisibility();
+    }
+  });
+</script>
+
+<script type="text/html" data-template-name="paymos-invoice">
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name" placeholder="Create Paymos Invoice" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-input-config"><i class="fa fa-cog"></i> Paymos Config</label>
+    <input type="text" id="node-input-config" />
+  </div>
+
+  <div class="form-row">
+    <label for="node-input-operation"><i class="fa fa-tasks"></i> Operation</label>
+    <select id="node-input-operation" style="width: 70%;">
+      <option value="create">Create Invoice (POST /v1/invoices)</option>
+      <option value="get">Get Invoice (GET /v1/invoices/{id})</option>
+      <option value="list">List Invoices (GET /v1/invoices)</option>
+      <option value="cancel">Cancel Invoice (POST /v1/invoices/{id}/cancel)</option>
+      <option value="simulate">Simulate Payment (Sandbox only)</option>
+      <option value="dynamic">Dynamic (from msg.operation)</option>
+    </select>
+  </div>
+
+  <div class="form-row paymos-inv-field paymos-inv-create paymos-inv-list">
+    <label for="node-input-projectId"><i class="fa fa-folder-open"></i> Project ID</label>
+    <input type="text" id="node-input-projectId" placeholder="Optional override (defaults to config)" />
+  </div>
+
+  <div class="form-row paymos-inv-field paymos-inv-create">
+    <label for="node-input-currency"><i class="fa fa-money"></i> Currency</label>
+    <input type="text" id="node-input-currency" placeholder="USD, EUR, JPY, USDT, USDC, USD1, DAI, XAUT..." />
+  </div>
+
+  <div class="form-row paymos-inv-field paymos-inv-create">
+    <label for="node-input-network"><i class="fa fa-sitemap"></i> Network</label>
+    <select id="node-input-network" style="width: 70%;">
+      <option value="">None (buyer chooses at checkout / required empty for fiat)</option>
+      <option value="TRC20">TRC20 (Tron)</option>
+      <option value="ERC20">ERC20 (Ethereum)</option>
+      <option value="BEP20">BEP20 (BNB Smart Chain)</option>
+      <option value="POLYGON">POLYGON (Polygon)</option>
+      <option value="ARBITRUM">ARBITRUM (Arbitrum)</option>
+      <option value="OPTIMISM">OPTIMISM (Optimism)</option>
+      <option value="BASE">BASE (Base)</option>
+      <option value="TON">TON (TON)</option>
+      <option value="AVAX">AVAX (Avalanche)</option>
+      <option value="SOL">SOL (Solana)</option>
+      <option value="NEAR">NEAR (NEAR — deposit-only)</option>
+      <option value="SUI">SUI (Sui — deposit-only)</option>
+      <option value="PLASMA">PLASMA (Plasma)</option>
+    </select>
+  </div>
+
+  <div class="form-row paymos-inv-field paymos-inv-id">
+    <label for="node-input-invoiceId"><i class="fa fa-file-text-o"></i> Invoice ID</label>
+    <input type="text" id="node-input-invoiceId" placeholder="inv_... (or pass msg.payload.invoice_id)" />
+  </div>
+
+  <div class="form-row paymos-inv-field paymos-inv-cancel">
+    <label for="node-input-reason"><i class="fa fa-comment-o"></i> Cancel Reason</label>
+    <input type="text" id="node-input-reason" placeholder="Customer cancelled order" />
+  </div>
+
+  <div class="form-row paymos-inv-field paymos-inv-simulate">
+    <label for="node-input-stage"><i class="fa fa-flask"></i> Sandbox Stage</label>
+    <select id="node-input-stage" style="width: 70%;">
+      <option value="paid">paid</option>
+      <option value="overpaid">overpaid</option>
+      <option value="underpay">underpay</option>
+      <option value="cancel">cancel</option>
+      <option value="paid_late">paid_late</option>
+    </select>
+  </div>
+
+  <div class="form-row paymos-inv-field paymos-inv-list">
+    <label for="node-input-statusFilter"><i class="fa fa-filter"></i> Status Filter</label>
+    <select id="node-input-statusFilter" style="width: 70%;">
+      <option value="">All statuses</option>
+      <option value="awaiting_client">awaiting_client</option>
+      <option value="awaiting_payment">awaiting_payment</option>
+      <option value="confirming">confirming</option>
+      <option value="underpaid_waiting">underpaid_waiting</option>
+      <option value="paid">paid</option>
+      <option value="paid_over">paid_over</option>
+      <option value="underpaid">underpaid</option>
+      <option value="expired">expired</option>
+      <option value="cancelled">cancelled</option>
+    </select>
+  </div>
+
+  <div class="form-row paymos-inv-field paymos-inv-list">
+    <label for="node-input-limit"><i class="fa fa-list-ol"></i> Page Limit</label>
+    <input type="number" id="node-input-limit" min="1" max="100" placeholder="20" />
+  </div>
+</script>
+
+<script type="text/html" data-help-name="paymos-invoice">
+  <p>Creates, retrieves, lists, cancels, or simulates (Sandbox-only) Paymos invoices using a Payment API key (<code>pk_test_*</code> or <code>pk_live_*</code>).</p>
+
+  <h3>Operations</h3>
+  <dl class="message-properties">
+    <dt>create <span class="property-type">POST /v1/invoices</span></dt>
+    <dd>Pass <code>msg.payload</code> with <code>amount</code>, <code>external_order_id</code>, and optional <code>project_id</code>, <code>currency</code>, <code>network</code> (crypto-priced only), <code>customer_fee_percent</code>, <code>client_id</code>, and <code>products</code>. Supports all 45 ISO 4217 fiat currencies with exact minor-unit validation plus 4 stablecoins (<code>USDT</code>, <code>USDC</code>, <code>USD1</code>, <code>DAI</code>, up to 2 decimals) and gold-backed <code>XAUT</code> (up to 6 decimals).</dd>
+    <dt>get <span class="property-type">GET /v1/invoices/{id}</span></dt>
+    <dd>Pass <code>msg.payload.invoice_id</code> (or string <code>msg.payload</code>).</dd>
+    <dt>list <span class="property-type">GET /v1/invoices</span></dt>
+    <dd>Optional filters in <code>msg.payload</code>: <code>project_id</code>, <code>status</code> (string or array), <code>external_order_id</code>, <code>created_from</code>, <code>created_to</code>, <code>limit</code> (1–100), <code>cursor</code>.</dd>
+    <dt>cancel <span class="property-type">POST /v1/invoices/{id}/cancel</span></dt>
+    <dd>Pass <code>invoice_id</code> and <code>reason</code> (1–500 characters).</dd>
+    <dt>simulate <span class="property-type">POST /v1/sandbox/invoices/{id}/simulate-payment</span></dt>
+    <dd>Strictly Sandbox-only (locally blocked for Live or Payout keys). Pass <code>invoice_id</code> and <code>stage</code> (<code>paid</code>, <code>overpaid</code>, <code>underpay</code>, <code>cancel</code>, or <code>paid_late</code>).</dd>
+  </dl>
+
+  <h3>Outputs &amp; Errors</h3>
+  <ul>
+    <li><code>msg.payload</code>: Parsed Paymos API JSON object. Any returned <code>payment_url</code> is strictly verified against <code>https://*.paymos.io</code>.</li>
+    <li><code>msg.paymos</code>: Summary metadata (<code>operation</code>, <code>environment</code>, <code>invoiceId</code>, <code>status</code>, <code>paymentUrl</code>).</li>
+    <li>On failure, sets redacted RFC 9457 ProblemDetails on <code>msg.paymosError</code> and reports the sanitized error to Node-RED <code>catch</code> nodes without leaking API secrets.</li>
+  </ul>
+
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://paymos.io/docs/supported-currencies" target="_blank" rel="noopener noreferrer">Supported Currencies &amp; Networks</a></li>
+    <li><a href="https://paymos.io/docs/testing" target="_blank" rel="noopener noreferrer">Sandbox Testing Guide</a></li>
+  </ul>
+</script>
