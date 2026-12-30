@@ -16,6 +16,20 @@ const {
 
 const CUSTOM_INSPECT_SYMBOL = Symbol.for('nodejs.util.inspect.custom');
 
+function classifyWebhookSecretEnvironment(secret) {
+  if (typeof secret !== 'string') {
+    return null;
+  }
+  const lower = secret.trim().toLowerCase();
+  if (lower.startsWith('whsec_live_')) {
+    return 'live';
+  }
+  if (lower.startsWith('whsec_test_')) {
+    return 'sandbox';
+  }
+  return null;
+}
+
 function parseTimeoutMs(raw) {
   if (raw === undefined || raw === null || raw === '') {
     return PAYMOS_DEFAULT_TIMEOUT_MS;
@@ -146,6 +160,26 @@ module.exports = function registerPaymosConfig(RED) {
       if (primary !== '') secrets.push(primary);
       if (secondary !== '') secrets.push(secondary);
       return secrets;
+    };
+
+    this.getValidatedWebhookEnvironment = () => {
+      const env = this.getValidatedEnvironment();
+      const secrets = this.getWebhookSecrets();
+      for (const secret of secrets) {
+        const secretEnv = classifyWebhookSecretEnvironment(secret);
+        if (secretEnv !== null && secretEnv !== env) {
+          throw new PaymosConfigurationError(
+            `Webhook signing secret environment (${secretEnv}) does not match configured environment (${env}).`,
+            {
+              status: 403,
+              code: 'environment_mismatch',
+              field: 'webhookSecret',
+              secrets: this.getAllSecrets(),
+            },
+          );
+        }
+      }
+      return env;
     };
 
     this.toJSON = () => ({

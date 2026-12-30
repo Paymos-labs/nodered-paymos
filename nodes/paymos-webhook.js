@@ -59,6 +59,64 @@ function resolveWebhookHeaders(msg) {
   return undefined;
 }
 
+function classifyWebhookSecretEnvironment(secret) {
+  if (typeof secret !== 'string') {
+    return null;
+  }
+  const lower = secret.trim().toLowerCase();
+  if (lower.startsWith('whsec_live_')) {
+    return 'live';
+  }
+  if (lower.startsWith('whsec_test_')) {
+    return 'sandbox';
+  }
+  return null;
+}
+
+function assertWebhookEnvironmentParity(configNode, webhookSecrets, event, allSecrets) {
+  const env =
+    typeof configNode.getValidatedWebhookEnvironment === 'function'
+      ? configNode.getValidatedWebhookEnvironment()
+      : typeof configNode.getValidatedEnvironment === 'function'
+        ? configNode.getValidatedEnvironment()
+        : null;
+
+  if (env !== 'sandbox' && env !== 'live') {
+    throw new PaymosConfigurationError(
+      'Paymos configuration node must declare a valid environment ("sandbox" or "live").',
+      { status: 403, code: 'environment_mismatch', field: 'environment', secrets: allSecrets },
+    );
+  }
+
+  for (const secret of webhookSecrets) {
+    const secretEnv = classifyWebhookSecretEnvironment(secret);
+    if (secretEnv !== null && secretEnv !== env) {
+      throw new PaymosConfigurationError(
+        `Webhook signing secret environment (${secretEnv}) does not match configured environment (${env}).`,
+        { status: 403, code: 'environment_mismatch', field: 'webhookSecret', secrets: allSecrets },
+      );
+    }
+  }
+
+  const expectedIsTest = env === 'sandbox';
+  const eventData = event && typeof event === 'object' ? event.data : null;
+  const hasOwnIsTest =
+    eventData !== null &&
+    typeof eventData === 'object' &&
+    Object.prototype.hasOwnProperty.call(eventData, 'is_test');
+
+  if (
+    !hasOwnIsTest ||
+    typeof eventData.is_test !== 'boolean' ||
+    eventData.is_test !== expectedIsTest
+  ) {
+    throw new PaymosConfigurationError(
+      `Webhook event environment does not match configured environment (${env}).`,
+      { status: 403, code: 'environment_mismatch', field: 'data.is_test', secrets: allSecrets },
+    );
+  }
+}
+
 module.exports = function registerPaymosWebhook(RED) {
   function PaymosWebhookNode(config) {
     RED.nodes.createNode(this, config);
@@ -116,6 +174,8 @@ module.exports = function registerPaymosWebhook(RED) {
           maxPayloadBytes: node.maxPayloadBytes,
           allowUnknownEventTypes: node.allowUnknownEventTypes,
         });
+
+        assertWebhookEnvironmentParity(configNode, webhookSecrets, verified.event, allSecrets);
 
         const validMsg = {
           ...msg,

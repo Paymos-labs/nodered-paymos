@@ -453,7 +453,7 @@ describe('Node-RED nodes registration, HTML templates, and runtime execution', (
     });
 
     const rawBody =
-      '{"event_id":"evt_nr_1","event_type":"invoice.paid","version":1,"occurred_at":1700000000,"data":{"invoice_id":"inv_nr_1","status":"paid"}}';
+      '{"event_id":"evt_nr_1","event_type":"invoice.paid","version":1,"occurred_at":1700000000,"data":{"invoice_id":"inv_nr_1","status":"paid","is_test":false}}';
     const mockResObj = { _marker: 'express-res' };
 
     const resValid = await RED._trigger(whNode, {
@@ -554,6 +554,152 @@ describe('Node-RED nodes registration, HTML templates, and runtime execution', (
     expect(rWrongHeader.sent[0][1].payload.code).toBe('invalid_header');
 
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('paymos-webhook enforces R9-A4-02 environment parity (whsec_live_/whsec_test_ and strict boolean data.is_test) with HTTP 403 on output 2', async () => {
+    const RED = createMockRed();
+    vi.useFakeTimers();
+    vi.setSystemTime(1700000000 * 1000);
+
+    const liveSecret = 'whsec_live_nodered_prod_1';
+    const testSecret = 'whsec_test_nodered_sb_1';
+
+    const liveCfg = RED._instantiate(
+      'paymos-config',
+      { id: 'cfg_env_live', environment: 'live' },
+      { webhookSecret: liveSecret },
+    );
+    expect(liveCfg.getValidatedWebhookEnvironment()).toBe('live');
+
+    const sbCfg = RED._instantiate(
+      'paymos-config',
+      { id: 'cfg_env_sb', environment: 'sandbox' },
+      { webhookSecret: testSecret },
+    );
+    expect(sbCfg.getValidatedWebhookEnvironment()).toBe('sandbox');
+
+    const whLive = RED._instantiate('paymos-webhook', { id: 'wh_env_live', config: 'cfg_env_live' });
+    const whSb = RED._instantiate('paymos-webhook', { id: 'wh_env_sb', config: 'cfg_env_sb' });
+
+    // 1. Sandbox event (is_test: true) against Live config -> output 2, HTTP 403 environment_mismatch
+    const sandboxPayload =
+      '{"event_id":"evt_sb_in_live","event_type":"invoice.paid","version":1,"occurred_at":1700000000,"data":{"invoice_id":"inv_1","status":"paid","is_test":true}}';
+    const rSbInLive = await RED._trigger(whLive, {
+      headers: { 'X-Webhook-Signature': signWebhookHeader(liveSecret, 1700000000, sandboxPayload) },
+      payload: sandboxPayload,
+    });
+    expect(rSbInLive.sent[0][0]).toBeNull();
+    expect(rSbInLive.sent[0][1].statusCode).toBe(403);
+    expect(rSbInLive.sent[0][1].payload.code).toBe('environment_mismatch');
+    expect(rSbInLive.sent[0][1].payload.type).toBe(
+      'https://paymos.io/docs/errors/codes#environment_mismatch',
+    );
+    expect(rSbInLive.sent[0][1].paymos).toEqual({
+      verified: false,
+      code: 'environment_mismatch',
+      status: 403,
+    });
+    expect(JSON.stringify(rSbInLive.sent[0][1].payload)).not.toContain(liveSecret);
+
+    // 2. Live event (is_test: false) against Sandbox config -> output 2, HTTP 403 environment_mismatch
+    const livePayload =
+      '{"event_id":"evt_live_in_sb","event_type":"invoice.paid","version":1,"occurred_at":1700000000,"data":{"invoice_id":"inv_2","status":"paid","is_test":false}}';
+    const rLiveInSb = await RED._trigger(whSb, {
+      headers: { 'X-Webhook-Signature': signWebhookHeader(testSecret, 1700000000, livePayload) },
+      payload: livePayload,
+    });
+    expect(rLiveInSb.sent[0][0]).toBeNull();
+    expect(rLiveInSb.sent[0][1].statusCode).toBe(403);
+    expect(rLiveInSb.sent[0][1].payload.code).toBe('environment_mismatch');
+
+    // 3. Missing or non-boolean data.is_test -> output 2, HTTP 403 environment_mismatch
+    for (const badData of [
+      { invoice_id: 'inv_missing' },
+      { invoice_id: 'inv_str_false', is_test: 'false' },
+      { invoice_id: 'inv_zero', is_test: 0 },
+      { invoice_id: 'inv_one', is_test: 1 },
+      { invoice_id: 'inv_null', is_test: null },
+      { invoice_id: 'inv_str_true', is_test: 'true' },
+    ]) {
+      const badRaw = JSON.stringify({
+        event_id: 'evt_bad_is_test',
+        event_type: 'invoice.paid',
+        version: 1,
+        occurred_at: 1700000000,
+        data: badData,
+      });
+      const resBad = await RED._trigger(whLive, {
+        headers: { 'X-Webhook-Signature': signWebhookHeader(liveSecret, 1700000000, badRaw) },
+        payload: badRaw,
+      });
+      expect(resBad.sent[0][0]).toBeNull();
+      expect(resBad.sent[0][1].statusCode).toBe(403);
+      expect(resBad.sent[0][1].payload.code).toBe('environment_mismatch');
+    }
+
+    // 4. Explicit whsec_test_* secret on Live config (primary or secondary) and whsec_live_* on Sandbox config -> HTTP 403
+    const cfgLiveWithTestPrimary = RED._instantiate(
+      'paymos-config',
+      { id: 'cfg_bad_wh_1', environment: 'live' },
+      { webhookSecret: testSecret },
+    );
+    expect(() => cfgLiveWithTestPrimary.getValidatedWebhookEnvironment()).toThrow(
+      /does not match configured environment/i,
+    );
+    const whBad1 = RED._instantiate('paymos-webhook', { id: 'wh_bad_1', config: 'cfg_bad_wh_1' });
+    const rBad1 = await RED._trigger(whBad1, {
+      headers: { 'X-Webhook-Signature': signWebhookHeader(testSecret, 1700000000, livePayload) },
+      payload: livePayload,
+    });
+    expect(rBad1.sent[0][0]).toBeNull();
+    expect(rBad1.sent[0][1].statusCode).toBe(403);
+    expect(rBad1.sent[0][1].payload.code).toBe('environment_mismatch');
+    expect(JSON.stringify(rBad1.sent[0][1].payload)).not.toContain(testSecret);
+
+    RED._instantiate(
+      'paymos-config',
+      { id: 'cfg_bad_wh_2', environment: 'live' },
+      { webhookSecret: liveSecret, webhookSecretSecondary: testSecret },
+    );
+    const whBad2 = RED._instantiate('paymos-webhook', { id: 'wh_bad_2', config: 'cfg_bad_wh_2' });
+    const rBad2 = await RED._trigger(whBad2, {
+      headers: { 'X-Webhook-Signature': signWebhookHeader(liveSecret, 1700000000, livePayload) },
+      payload: livePayload,
+    });
+    expect(rBad2.sent[0][0]).toBeNull();
+    expect(rBad2.sent[0][1].statusCode).toBe(403);
+    expect(rBad2.sent[0][1].payload.code).toBe('environment_mismatch');
+
+    RED._instantiate(
+      'paymos-config',
+      { id: 'cfg_bad_wh_3', environment: 'sandbox' },
+      { webhookSecret: liveSecret },
+    );
+    const whBad3 = RED._instantiate('paymos-webhook', { id: 'wh_bad_3', config: 'cfg_bad_wh_3' });
+    const rBad3 = await RED._trigger(whBad3, {
+      headers: { 'X-Webhook-Signature': signWebhookHeader(liveSecret, 1700000000, sandboxPayload) },
+      payload: sandboxPayload,
+    });
+    expect(rBad3.sent[0][0]).toBeNull();
+    expect(rBad3.sent[0][1].statusCode).toBe(403);
+    expect(rBad3.sent[0][1].payload.code).toBe('environment_mismatch');
+
+    // 5. Matching Live and Sandbox environments pass cleanly on output 1
+    const rOkLive = await RED._trigger(whLive, {
+      headers: { 'X-Webhook-Signature': signWebhookHeader(liveSecret, 1700000000, livePayload) },
+      payload: livePayload,
+    });
+    expect(rOkLive.sent[0][1]).toBeNull();
+    expect(rOkLive.sent[0][0].statusCode).toBe(200);
+    expect(rOkLive.sent[0][0].paymos.verified).toBe(true);
+
+    const rOkSb = await RED._trigger(whSb, {
+      headers: { 'X-Webhook-Signature': signWebhookHeader(testSecret, 1700000000, sandboxPayload) },
+      payload: sandboxPayload,
+    });
+    expect(rOkSb.sent[0][1]).toBeNull();
+    expect(rOkSb.sent[0][0].statusCode).toBe(200);
+    expect(rOkSb.sent[0][0].paymos.verified).toBe(true);
   });
 
   it('paymos-invoice never leaks raw network Error.message or API secrets in ProblemDetails', async () => {
