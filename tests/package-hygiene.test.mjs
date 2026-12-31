@@ -11,7 +11,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'
 describe('npm package & Node-RED Flow Library hygiene', () => {
   it('declares valid flows.nodered.org metadata and zero runtime dependencies', () => {
     expect(pkg.name).toBe('node-red-contrib-paymos');
-    expect(pkg.version).toBe('1.0.0');
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(pkg.license).toBe('MIT');
     expect(pkg.dependencies).toEqual({});
     expect(pkg.keywords).toContain('node-red');
